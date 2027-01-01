@@ -13,6 +13,7 @@ create type sender_type as enum ('contact', 'agent', 'bot');
 -- 1. ORGANIZATIONS（テナント）
 -- ===========================
 create table organizations (
+  pending_owner_id  uuid default auth.uid() references auth.users(id) on delete set null,
   id          uuid primary key default gen_random_uuid(),
   name        text not null,
   slug        text unique not null,
@@ -22,19 +23,6 @@ create table organizations (
   updated_at  timestamptz not null default now()
 );
 alter table organizations enable row level security;
-
-create policy "Members can view own org"
-  on organizations for select
-  using (id in (
-    select organization_id from agents where user_id = auth.uid()
-  ));
-
-create policy "Owner can update org"
-  on organizations for update
-  using (id in (
-    select organization_id from agents
-    where user_id = auth.uid() and role = 'owner'
-  ));
 
 -- ===========================
 -- 2. AGENTS
@@ -53,22 +41,55 @@ create table agents (
 );
 alter table agents enable row level security;
 
-create policy "Agents in same org can view"
-  on agents for select
-  using (organization_id in (
-    select organization_id from agents a2 where a2.user_id = auth.uid()
+create function public.is_org_member(target_id uuid, allowed_roles text[] default null)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.agents
+    where organization_id = target_id and user_id = auth.uid()
+      and (allowed_roles is null or role::text = any(allowed_roles))
+  )
+$$;
+
+create policy "Create own organization"
+  on organizations for insert to authenticated with check (pending_owner_id = auth.uid());
+
+create policy "Members can view own org"
+  on organizations for select
+  using (pending_owner_id = auth.uid() or public.is_org_member(id));
+
+create policy "Owner can update org"
+  on organizations for update using (public.is_org_member(id, array['owner']))
+  with check (pending_owner_id is null and public.is_org_member(id, array['owner']));
+
+create policy "Members can view teammates"
+  on agents for select using (public.is_org_member(organization_id));
+
+create policy "Creator can register as owner"
+  on agents for insert to authenticated
+  with check (user_id = auth.uid() and role = 'owner' and exists (
+    select 1 from public.organizations o
+    where o.id = organization_id and o.pending_owner_id = auth.uid()
   ));
+
+-- Once the first owner joins, only membership grants access.
+create function public.finish_org_setup()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  update public.organizations set pending_owner_id = null
+    where id = new.organization_id and pending_owner_id = new.user_id;
+  return new;
+end;
+$$;
+
+create trigger finish_org_setup after insert on agents
+  for each row when (new.role = 'owner') execute function public.finish_org_setup();
+
+create policy "Manage members"
+  on agents for all using (public.is_org_member(organization_id, array['owner','admin']));
 
 create policy "Own agent row update"
-  on agents for update
-  using (user_id = auth.uid());
-
-create policy "Admin can manage agents"
-  on agents for all
-  using (organization_id in (
-    select organization_id from agents a2
-    where a2.user_id = auth.uid() and a2.role in ('owner', 'admin')
-  ));
+  on agents for update using (user_id = auth.uid())
+  with check (user_id = auth.uid() and public.is_org_member(organization_id, array[role::text]));
 
 create index idx_agents_org on agents(organization_id);
 create index idx_agents_user on agents(user_id);
