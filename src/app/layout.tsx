@@ -5,9 +5,13 @@ import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LiveChat — Open-Source Customer Support",
-  description:
-    "Self-hosted live chat & shared inbox. The open-source alternative to Intercom and Crisp.",
+  title: "LiveChat | POSTCABINETS",
+  description: "A chat widget for your site and a shared inbox for your team. サイトに置くチャットと、チームで使う共有の受信箱です。",
+  openGraph: {
+    title: "LiveChat",
+    description: "A chat widget for your site and a shared inbox for your team. サイトに置くチャットと、チームで使う共有の受信箱です。",
+    type: "website",
+  },
 };
 
 export default function RootLayout({

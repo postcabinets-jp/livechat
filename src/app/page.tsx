@@ -1,4 +1,3 @@
-import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import cover from "../../docs/cover.png";
@@ -60,11 +59,6 @@ const features = [
     ]
   }
 ];
-
-export const metadata: Metadata = {
-  title: "LiveChat | POSTCABINETS",
-  description: "A chat widget for your site and a shared inbox for your team. サイトに置くチャットと、チームで使う共有の受信箱です。",
-};
 
 export default function Home() {
   return (
